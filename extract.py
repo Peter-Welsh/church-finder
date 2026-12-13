@@ -11,7 +11,7 @@ import duckdb
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-SRC = "us_worship.parquet"
+SOURCES = [p for p in ("us_worship.parquet", "territories_worship.parquet") if os.path.exists(p)]
 OUT = os.path.join("public", "data")
 random.seed(1)
 
@@ -67,7 +67,7 @@ FAITH_RULES = [
     ("jewish", r"chabad|synagogue|\bshul\b"),
     ("muslim", r"masjid|mosque|islamic"),
     ("buddhist", r"buddhist|buddha"),
-    ("hindu", r"hindu|mandir"),
+    ("hindu", r"\bhindu\b|mandir"),
     ("sikh", r"gurdwara|sikh"),
 ]
 
@@ -75,7 +75,7 @@ FAITH_RULES = [
 CHRISTIAN_RULES = [
     (None, r"christian scien|christ,? scientist|apostolic catholic|old catholic|polish national|independent catholic|liberal catholic|church of the east"),
     ("ucc", r"united church of christ"),
-    ("methodist", r"methodist|metodista"),
+    ("methodist", r"methodist|metodista|\bame\b|\ba\.m\.e\b"),
     ("lutheran", r"lutheran|luterana"),
     ("presbyterian", r"presbyterian|presbiteriana"),
     ("episcopal", r"episcopal|anglican"),
@@ -93,7 +93,10 @@ CHRISTIAN_RULES = [
 
 FAITH = [(k, re.compile(p)) for k, p in FAITH_RULES]
 CHRISTIAN = [(k, re.compile(p)) for k, p in CHRISTIAN_RULES]
-NOISE = re.compile(r"\b(muni|bus stop|light rail)\b")
+NOISE = re.compile(r"\b(muni|bus stop|light rail|parsonage|rectory|manse|food (distribution|pantry|bank)|soup kitchen)\b")
+# Schools, parking and diocesan offices are not congregations, unless the name also says church, temple, etc.
+OFFSITE = re.compile(r"\b(school|academy|preschool|daycare|day care|kindergarten|child ?care|learning cent(er|re)|parking|diocese|archdiocese|chancery|pastoral center)\b")
+CONGREGATION = re.compile(r"\b(church|chapel|cathedral|temple|synagogue|mosque|masjid|congregation|iglesia|templo|tabernacle)\b")
 ZIP = re.compile(r"\s*(\d{5})")
 FIELDS = ["name", "street", "city", "state", "zip", "website", "phone", "lat", "lon", "d", "inferred"]
 
@@ -123,7 +126,7 @@ walk(TREE)
 con = duckdb.connect()
 rows = con.sql(f"""
   SELECT name, category, street, city, state, postcode, website, phone, lat, lon
-  FROM '{SRC}'
+  FROM read_parquet({SOURCES!r})
 """).fetchall()
 
 seen = set()
@@ -143,8 +146,15 @@ for name, cat, street, city, state, postcode, website, phone, lat, lon in rows:
         dropped["no or invalid ZIP"] += 1
         continue
     zip5 = m.group(1)
-    if NOISE.search(name.lower()):
+    if zip5 == "00000":
+        dropped["placeholder ZIP 00000"] += 1
+        continue
+    low = name.lower()
+    if NOISE.search(low):
         dropped["transit or noise"] += 1
+        continue
+    if OFFSITE.search(low) and not CONGREGATION.search(low):
+        dropped["school, office or parking"] += 1
         continue
     if street:
         key = (name.lower().strip(), street.lower().strip(), zip5)

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Church Finder: find a congregation by ZIP code and denomination</title>
+<meta name="description" content="Find churches, synagogues, mosques and temples by ZIP code and denomination, using open Overture Maps data.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<main class="app">
+  <section class="panel" id="panel" aria-label="Search and results">
+    <div class="brand">
+      <span class="mark">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v5M10 4h4M12 7l5 4v10H7V11zM10 21v-5h4v5"/></svg>
+      </span>
+      Church Finder
+      <button type="button" id="hide-panel" class="collapse" aria-label="Hide panel" aria-expanded="true" aria-controls="panel"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    </div>
+    <div class="intro">
+      <h1>Find a congregation near you</h1>
+      <p>Enter a ZIP code or click anywhere on the map to see nearby places. Select a denomination if you have one in mind.</p>
+    </div>
+    <form id="search" novalidate>
+      <div class="fields">
+        <div class="field zip">
+          <label for="zip">ZIP code</label>
+          <input id="zip" name="zip" inputmode="numeric" autocomplete="postal-code" maxlength="5" placeholder="e.g. 94124">
+        </div>
+        <div class="field den">
+          <label for="den">Denomination</label>
+          <button type="button" id="den" class="combo" aria-haspopup="true" aria-expanded="false" aria-controls="den-panel"><span id="den-text">All denominations</span><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+          <div id="den-panel" class="combo-panel" hidden></div>
+        </div>
+        <div class="field rad">
+          <label for="rad">Within</label>
+          <select id="rad">
+            <option value="1">1 mile</option>
+            <option value="3">3 miles</option>
+            <option value="5" selected>5 miles</option>
+            <option value="10">10 miles</option>
+            <option value="25">25 miles</option>
+          </select>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="submit">Search</button>
+        <button type="button" id="random" class="secondary" title="Search a random ZIP code">Random</button>
+        <button type="button" id="clear" class="secondary">Reset</button>
+      </div>
+    </form>
+    <div id="status" role="status" aria-live="polite"></div>
+    <ol id="list" class="list"></ol>
+    <p class="foot">Data: Overture Maps. Some denominations are inferred from names.</p>
+  </section>
+  <div class="mapwrap">
+    <div id="map" aria-label="Map of results"></div>
+    <button type="button" id="show-panel" class="show-panel" aria-label="Show panel" aria-expanded="false" aria-controls="panel"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  </div>
+</main>
+</body>
+</html>
