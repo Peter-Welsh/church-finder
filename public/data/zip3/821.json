@@ -1,1 +1,1 @@
-{"fields":["name","street","city","state","zip","website","phone","lat","lon","d","inferred"],"rows":[["Mammoth Chapel","","Mammoth","","82190","","",44.97275,-110.69785,"christian",0]]}
+{"fields":["name","street","city","state","zip","website","phone","lat","lon","d"],"rows":[["Mammoth Chapel","","Mammoth","","82190","","",44.97275,-110.69785,"christian"]]}

@@ -1,1 +1,1 @@
-{"fields":["name","street","city","state","zip","website","phone","lat","lon","d","inferred"],"rows":[["Jesus Changes Lives","Via ardeatina , 158","Roma","TX","00042","","",26.40116,-98.99516,"christian",0]]}
+{"fields":["name","street","city","state","zip","website","phone","lat","lon","d"],"rows":[["Jesus Changes Lives","Via ardeatina , 158","Roma","TX","00042","","",26.40116,-98.99516,"christian"]]}

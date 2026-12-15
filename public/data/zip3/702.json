@@ -1,1 +1,1 @@
-{"fields":["name","street","city","state","zip","website","phone","lat","lon","d","inferred"],"rows":[["Epiphany United Methodist Church","7032 Southside Dr","Louisville","KY","70214","http://www.e-piphanyumc.org","+15023689552",38.15464,-85.76563,"methodist",1]]}
+{"fields":["name","street","city","state","zip","website","phone","lat","lon","d"],"rows":[["Epiphany United Methodist Church","7032 Southside Dr","Louisville","KY","70214","http://www.e-piphanyumc.org","+15023689552",38.15464,-85.76563,"methodist"]]}

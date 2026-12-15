@@ -24,10 +24,11 @@ const scrollBehavior = calm ? 'auto' : 'smooth';
 const duration = calm ? 0 : 600;
 const homeView = () => ({ center: [-98.5, 39.5], zoom: innerWidth < 800 ? 2.2 : 3.4 });
 
-const shards = new Map();          // zip3 -> Promise of shard JSON (or null)
-const labels = { other: 'Place of worship' };
+const files = new Map();           // data path -> Promise of parsed JSON (null when the file does not exist)
+const labels = new Map();          // taxonomy key -> label, for badges
 let current = null;                // { zip, rows, den }
 let searchId = 0;
+let pinsRun = 0;
 let mapPromise = null;
 let map = null;
 let markers = [];
@@ -44,35 +45,32 @@ function el(tag, cls, text) {
 /* ---------- Denomination picker: checkboxes built from data/taxonomy.json ---------- */
 
 function collect(node) {
-  labels[node.key] = node.label;
+  labels.set(node.key, node.label);
   (node.children || []).forEach(collect);
 }
 
-const UNSPEC = 'Non-denominational / not listed';
-const leaves = {};                 // leaf key -> node
+const leaves = new Map();          // leaf key -> node
 const checkboxes = new Map();      // node key -> checkbox
 const selected = new Set();        // selected leaf keys; empty means all denominations
 let uiTree = [];
 let allBox = null;
 
-// UI nodes: { key, label, plain, match (leaves) or children (groups) }
+// UI nodes built from taxonomy.json: { key, label, plain, noun?, match } for a leaf (`match` lists
+// the place `d` values it covers) or { key, label, plain, children } for a group.
 function toUi(n) {
-  if (!n.children) return { key: n.key, label: n.label, plain: n.label, match: [n.key] };
-  const kids = n.children.map(toUi);
-  if (n.key === 'protestant') kids.push({ key: 'protestant', label: 'Other Protestant', plain: 'Other Protestant', match: ['protestant'] });
-  if (n.key === 'christian') kids.push({ key: 'unspecified', label: UNSPEC, plain: UNSPEC, match: ['christian'] });
-  return { key: n.key + ':all', label: n.label + ' (all)', plain: n.label, children: kids };
+  if (!n.children) return { key: n.key, label: n.label, plain: n.label, noun: n.noun, match: n.match || [n.key] };
+  return { key: n.key + ':all', label: n.label + ' (all)', plain: n.label, children: n.children.map(toUi) };
 }
 
 const leafKeys = (node) => (node.children ? node.children.flatMap(leafKeys) : [node.key]);
 
-// Short names for what is selected, e.g. ["Baptist", "Methodist"] or ["Christian"].
+// The nodes that are fully selected, e.g. Baptist and Methodist, or all of Christian.
 function parts() {
   const out = [];
   const walk = (node) => {
     const keys = leafKeys(node);
     const n = keys.filter((k) => selected.has(k)).length;
-    if (n === keys.length) out.push(node.plain);
+    if (n === keys.length) out.push(node);
     else if (n > 0) node.children.forEach(walk);
   };
   uiTree.forEach(walk);
@@ -91,7 +89,7 @@ function syncBoxes() {
   uiTree.forEach(walk);
   allBox.checked = selected.size === 0;
   const p = parts();
-  denText.textContent = !p.length ? 'All denominations' : p.length <= 2 ? p.join(', ') : `${p.length} selected`;
+  denText.textContent = !p.length ? 'All denominations' : p.length <= 2 ? p.map((n) => n.plain).join(', ') : `${p.length} selected`;
 }
 
 function onPick() {
@@ -107,7 +105,7 @@ function addNode(node, depth) {
   const box = document.createElement('input');
   box.type = 'checkbox';
   checkboxes.set(node.key, box);
-  if (!node.children) leaves[node.key] = node;
+  if (!node.children) leaves.set(node.key, node);
   box.addEventListener('change', () => {
     for (const k of leafKeys(node)) (box.checked ? selected.add(k) : selected.delete(k));
     syncBoxes();
@@ -119,10 +117,7 @@ function addNode(node, depth) {
 }
 
 function buildPicker(tree) {
-  uiTree = [
-    toUi(tree.find((n) => n.children)),
-    { key: 'faiths:all', label: 'Other faiths (all)', plain: 'Other faiths', children: tree.filter((n) => !n.children).map(toUi) },
-  ];
+  uiTree = tree.map(toUi);
   const all = el('label', 'opt');
   allBox = document.createElement('input');
   allBox.type = 'checkbox';
@@ -166,29 +161,32 @@ showBtn.addEventListener('click', () => { setCollapsed(false); hideBtn.focus(); 
 
 /* ---------- Data: one small file per 3-digit ZIP prefix ---------- */
 
-function loadShard(zip3) {
-  if (!shards.has(zip3)) {
-    const p = fetch(`data/zip3/${zip3}.json`).then((r) => {
+// One data file, cached. Resolves to null when the file does not exist.
+function loadData(path) {
+  if (!files.has(path)) {
+    const p = fetch(`data/${path}`).then((r) => {
       const isJson = (r.headers.get('content-type') || '').includes('json');
       if (r.status === 404 || !isJson) return null;
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json();
     });
-    p.catch(() => shards.delete(zip3));
-    shards.set(zip3, p);
+    p.catch(() => files.delete(path));
+    files.set(path, p);
   }
-  return shards.get(zip3);
+  return files.get(path);
 }
 
-const rowsOf = ({ fields, rows }) => rows.map((r) => Object.fromEntries(fields.map((f, i) => [f, r[i]])));
+const loadShard = (zip3) => loadData(`zip3/${zip3}.json`);
 
-// Which shards hold places in each 0.25-degree map cell (built by build_index.py).
+const toRow = (fields, r) => Object.fromEntries(fields.map((f, i) => [f, r[i]]));
+
+// Which shards hold places in each map cell (built by build_index.py).
 let indexPromise = null;
 function loadIndex() {
   if (!indexPromise) {
     indexPromise = fetch('data/index.json')
       .then((r) => r.json())
-      .then(({ shards: byShard }) => {
+      .then(({ cellsPerDegree = 4, stride = 10000, shards: byShard }) => {
         const byCell = new Map();
         for (const [zip3, ids] of Object.entries(byShard)) {
           for (const id of ids) {
@@ -196,8 +194,7 @@ function loadIndex() {
             byCell.get(id).push(zip3);
           }
         }
-        byCell.zip3s = Object.keys(byShard);
-        return byCell;
+        return { byCell, zip3s: Object.keys(byShard), cellsPerDegree, stride };
       })
       .catch(() => { indexPromise = null; return null; });   // fall back to the home file only
   }
@@ -214,24 +211,31 @@ function miles(lat1, lon1, lat2, lon2) {
 // Middle of the ZIP's listed places, or null if the ZIP has none.
 async function locateZip(zip) {
   const home = await loadShard(zip.slice(0, 3));
-  const inZip = home ? rowsOf(home).filter((r) => r.zip === zip) : [];
-  if (!inZip.length) return null;
-  return {
-    lat: inZip.reduce((s, r) => s + r.lat, 0) / inZip.length,
-    lon: inZip.reduce((s, r) => s + r.lon, 0) / inZip.length,
-  };
+  if (!home) return null;
+  const zi = home.fields.indexOf('zip');
+  const la = home.fields.indexOf('lat');
+  const lo = home.fields.indexOf('lon');
+  let n = 0, lat = 0, lon = 0;
+  for (const r of home.rows) {
+    if (r[zi] !== zip) continue;
+    n++;
+    lat += r[la];
+    lon += r[lo];
+  }
+  return n ? { lat: lat / n, lon: lon / n } : null;
 }
 
 // Places within `radius` miles of a point. `zip3` adds that ZIP's own file.
 async function placesAround({ lat, lon }, radius, zip3) {
-  const byCell = await loadIndex();
+  const index = await loadIndex();
   const needed = new Set(zip3 ? [zip3] : []);
-  if (byCell) {
+  if (index) {
+    const { byCell, cellsPerDegree: n, stride } = index;
     const dLat = radius / 69;
     const dLon = radius / (69 * Math.cos((lat * Math.PI) / 180));
-    for (let i = Math.floor((lat - dLat) * 4); i <= Math.floor((lat + dLat) * 4); i++) {
-      for (let j = Math.floor((lon - dLon) * 4); j <= Math.floor((lon + dLon) * 4); j++) {
-        (byCell.get(i * 10000 + j) || []).forEach((z) => needed.add(z));
+    for (let i = Math.floor((lat - dLat) * n); i <= Math.floor((lat + dLat) * n); i++) {
+      for (let j = Math.floor((lon - dLon) * n); j <= Math.floor((lon + dLon) * n); j++) {
+        (byCell.get(i * stride + j) || []).forEach((z) => needed.add(z));
       }
     }
   }
@@ -239,9 +243,12 @@ async function placesAround({ lat, lon }, radius, zip3) {
   const rows = [];
   for (const shard of loaded) {
     if (!shard) continue;
-    for (const r of rowsOf(shard)) {
-      const dist = miles(lat, lon, r.lat, r.lon);
-      if (dist <= radius) rows.push({ ...r, dist });
+    const { fields } = shard;
+    const la = fields.indexOf('lat');
+    const lo = fields.indexOf('lon');
+    for (const r of shard.rows) {
+      const dist = miles(lat, lon, r[la], r[lo]);
+      if (dist <= radius) rows.push({ ...toRow(fields, r), dist });
     }
   }
   return rows;
@@ -261,7 +268,7 @@ function safeUrl(u) {
 }
 
 function badge(r) {
-  let text = labels[r.d] || 'Place of worship';
+  let text = labels.get(r.d) || 'Place of worship';
   if (r.d === 'christian') text = 'Christian, denomination not listed';
   if (r.d === 'other') text = 'Place of worship, type not listed';
   return el('span', 'badge' + (isSolid(r) ? '' : ' hollow'), text);
@@ -301,32 +308,32 @@ function card(r, i) {
 }
 
 function say(text, isError) {
-  statusEl.replaceChildren();
   statusEl.className = isError ? 'error' : '';
   statusEl.textContent = text;
 }
 
 function render(view) {
-  const { where, rows, den, radius, center } = current;
-  const keys = new Set(den.flatMap((k) => leaves[k].match));
+  const { zip, rows, den, radius, center, target } = current;
+  const where = zip || target.label || 'the pin';
+  const keys = new Set(den.flatMap((k) => leaves.get(k).match));
   const matched = den.length ? rows.filter((r) => keys.has(r.d)) : rows;
   const shown = [...matched].sort((a, b) => a.dist - b.dist).slice(0, MAX_RESULTS);
 
   const one = matched.length === 1;
   const names = parts();
-  const kind = names.length === 1 ? (names[0] === UNSPEC ? 'non-denominational or unlisted' : names[0]) : '';
+  const kind = names.length === 1 ? names[0].noun || names[0].plain : '';
   const noun = den.length ? `${kind} ${one ? 'congregation' : 'congregations'}`.trim() : one ? 'place of worship' : 'places of worship';
   statusEl.replaceChildren();
   statusEl.className = '';
   const area = `within ${radius} ${radius === 1 ? 'mile' : 'miles'} of ${where}`;
   statusEl.append(el('h2', null, matched.length ? `${matched.length.toLocaleString()} ${noun} ${area}` : `No ${noun} found ${area}`));
-  if (names.length > 1) statusEl.append(el('p', null, names.length > 3 ? `${names.length} denominations selected.` : names.join(', ') + '.'));
+  if (names.length > 1) statusEl.append(el('p', null, names.length > 3 ? `${names.length} denominations selected.` : names.map((n) => n.plain).join(', ') + '.'));
   if (matched.length > MAX_RESULTS) {
     statusEl.append(el('p', null, `Showing the nearest ${MAX_RESULTS}. Choose a denomination or a smaller distance to see fewer.`));
   }
 
   listEl.replaceChildren(...shown.map(card));
-  showPins(shown, center, ++searchId, view || (current.zip ? 'fit' : 'keep'));
+  showPins(shown, center, view || (current.zip ? 'fit' : 'keep'));
 }
 
 /* ---------- Map: loaded after first paint, never blocks the form ---------- */
@@ -370,10 +377,11 @@ function ensureMap() {
   return mapPromise;
 }
 
-async function showPins(shown, center, id, view) {
+async function showPins(shown, center, view) {
+  const run = ++pinsRun;
   let m;
   try { m = await ensureMap(); } catch { return; }   // the list still works without a map
-  if (id !== searchId) return;                        // a newer search replaced this one
+  if (run !== pinsRun) return;                        // newer pins replaced these, or Reset was pressed
   markers.forEach((k) => k.remove());
   markers = [];
   if (centerMarker) centerMarker.remove();
@@ -414,18 +422,158 @@ function showOnMap(r) {
   $('map').scrollIntoView({ block: 'nearest', behavior: scrollBehavior });
 }
 
+/* ---------- City search ---------- */
+
+const CITY_WORDS = new Map([['st', 'saint'], ['ste', 'sainte'], ['mt', 'mount'], ['ft', 'fort']]);
+
+// Lookup key for a city name. extract.py has the same rules (norm_city), so change them together.
+function normCity(name) {
+  const text = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/['\u2019\u2018`.]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  return text.split(' ').map((w) => CITY_WORDS.get(w) || w).join(' ');
+}
+
+// Cities named `name` (an exact match, else names that start with it), optionally in `state`.
+async function matchCities(name, state) {
+  const q = normCity(name);
+  if (!q) return [];
+  const file = await loadData(`cities/${/^[a-z]/.test(q) ? q[0] : '_'}.json`);
+  if (!file) return [];
+  const all = file.rows.map((r) => toRow(file.fields, r)).filter((c) => !state || c.state === state);
+  let hits = all.filter((c) => c.key === q);
+  if (!hits.length) hits = all.filter((c) => c.key.startsWith(q));
+  return hits.sort((a, b) => b.n - a.n);
+}
+
+// "Tucson", "Tucson, AZ" or "Tucson AZ" as [name, state] guesses, best first. A state that
+// matches nothing is ignored (the last guess for "Tucson, Arizona" drops it).
+function cityGuesses(text) {
+  const [first, second] = text.split(',').map((s) => s.trim());
+  const guesses = second === undefined ? [[text, '']] : [[first, second.toUpperCase()], [first, '']];
+  const m = second === undefined && text.match(/^(.+)\s+([a-z]{2})$/i);
+  if (m) guesses.push([m[1], m[2].toUpperCase()]);
+  return guesses;
+}
+
+async function lookupCities(text) {
+  for (const [name, state] of cityGuesses(text)) {
+    const hits = await matchCities(name, state);
+    if (hits.length) return hits;
+  }
+  return [];
+}
+
+// Edit distance between two strings: insertions, deletions, substitutions and swaps of
+// neighbouring letters count as one edit each. Anything farther than `max` returns max + 1.
+function editDistance(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let older = null;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      let d = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (older && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d = Math.min(d, older[j - 2] + 1);
+      row.push(d);
+    }
+    older = prev;
+    prev = row;
+  }
+  return Math.min(prev[b.length], max + 1);
+}
+
+// Spellings close to `name`, e.g. "tucsom" -> Tucson. This only searches the file for the typed
+// first letter, so a typo in the first letter is not caught.
+async function closeCities(name, state) {
+  const q = normCity(name);
+  const max = q.length < 4 ? 0 : q.length < 8 ? 1 : q.length < 12 ? 2 : 3;
+  if (!max) return [];
+  const file = await loadData(`cities/${/^[a-z]/.test(q) ? q[0] : '_'}.json`);
+  if (!file) return [];
+  const iKey = file.fields.indexOf('key');
+  const iState = file.fields.indexOf('state');
+  const close = [];
+  for (const r of file.rows) {
+    if (state && r[iState] !== state) continue;
+    const d = editDistance(q, r[iKey], max);
+    if (d <= max) close.push({ ...toRow(file.fields, r), d });
+  }
+  return close.sort((a, b) => a.d - b.d || b.n - a.n).slice(0, 5);
+}
+
+async function suggestCities(text) {
+  for (const [name, state] of cityGuesses(text)) {
+    const close = await closeCities(name, state);
+    if (close.length) return close;
+  }
+  return [];
+}
+
+const cityLabel = (c) => (c.state ? `${c.name}, ${c.state}` : c.name);
+const pickCity = (c) => {
+  zipInput.value = cityLabel(c);
+  return search({ lat: c.lat, lon: c.lon, label: cityLabel(c) });
+};
+
+async function searchCity(text) {
+  const id = ++searchId;
+  current = null;
+  app.classList.add('searched');
+  say('Searching…');
+  listEl.replaceChildren();
+  try {
+    const hits = await lookupCities(text);
+    if (id !== searchId) return;
+    if (hits.length === 1) return pickCity(hits[0]);
+    if (hits.length) return showChoices(`Which "${text}" do you mean?`, hits);
+    const close = await suggestCities(text);
+    if (id !== searchId) return;
+    if (close.length) {
+      showChoices('Did you mean…?', close, `We couldn't find a city called "${text}".`);
+    } else {
+      say(`We couldn't find a city called "${text}". Check the spelling, add a state like "Tucson, AZ", or try a ZIP code.`, true);
+      showPins([], null);
+    }
+  } catch {
+    if (id === searchId) say('Could not load results. Check your connection and try again.', true);
+  }
+}
+
+// A list of cities to choose from: several share the name (Springfield, Franklin, ...), or the
+// typed name was close to them.
+function showChoices(title, hits, note) {
+  statusEl.replaceChildren();
+  statusEl.className = '';
+  statusEl.append(el('h2', null, title));
+  if (note) statusEl.append(el('p', null, note));
+  const list = el('ul', 'choices');
+  for (const c of hits.slice(0, 12)) {
+    const li = el('li');
+    const btn = el('button', 'choice', cityLabel(c));
+    btn.type = 'button';
+    btn.append(el('span', null, `${c.n.toLocaleString()} ${c.n === 1 ? 'place' : 'places'}`));
+    btn.addEventListener('click', () => pickCity(c));
+    li.append(btn);
+    list.append(li);
+  }
+  statusEl.append(list);
+  if (hits.length > 12) statusEl.append(el('p', null, 'Add a state, like "Springfield, MO", to narrow the list.'));
+  showPins([], null);
+}
+
 /* ---------- Events ---------- */
 
 function syncUrl() {
   const p = new URLSearchParams(current.zip ? { zip: current.zip } : { lat: current.center.lat.toFixed(4), lon: current.center.lon.toFixed(4) });
   if (current.den.length) p.set('d', current.den.join(','));
   if (current.radius !== 5) p.set('r', current.radius);
+  if (current.target.label) p.set('label', current.target.label);
   history.replaceState(null, '', '?' + p);
 }
 
 const isZip = (z) => /^\d{5}$/.test(z) && z !== '00000';
 
-// target is { zip } or { lat, lon } (a spot clicked on the map).
+// target is { zip }, { lat, lon, drop } (a spot clicked on the map) or { lat, lon, label } (a city).
 async function search(target) {
   const id = ++searchId;
   const radius = Number(radSelect.value);
@@ -436,28 +584,28 @@ async function search(target) {
     const zip = target.zip;
     const center = zip ? await locateZip(zip) : { lat: target.lat, lon: target.lon };
     if (id !== searchId) return;
-    const where = zip || 'the pin';
+    const where = zip || target.label || 'the pin';
     let mode = 'fit';                                   // ZIP searches zoom to the results
     if (!zip) {
-      mode = target.drop ? (pinDropped ? 'pan' : 'fit') : 'keep';   // first pin zooms; later pins just recenter
+      mode = target.drop ? (pinDropped ? 'pan' : 'fit') : target.label ? 'fit' : 'keep';   // first pin zooms; later pins just recenter
       if (target.drop) pinDropped = true;
     }
-    current = { zip, where, rows: [], den: [...selected], radius, center };
+    current = { zip, rows: [], den: [...selected], radius, center, target: { zip, lat: target.lat, lon: target.lon, label: target.label } };
     if (!center) {
       say(`We have no places of worship listed in ${zip}, so we can't place it on the map. Try a nearby ZIP code.`);
-      showPins([], null, ++searchId);
+      showPins([], null);
       return;
     }
     syncUrl();
     current.rows = await placesAround(center, radius, zip && zip.slice(0, 3));
     if (id !== searchId) return;
-    if (!zip) {                                   // pin: show the ZIP of the nearest listed place
+    if (!zip && !target.label) {                                   // pin: show the ZIP of the nearest listed place
       const nearest = current.rows.reduce((a, b) => (!a || b.dist < a.dist ? b : a), null);
       zipInput.value = nearest ? nearest.zip : '';
     }
     if (!current.rows.length) {
       say(`No places of worship within ${radius} ${radius === 1 ? 'mile' : 'miles'} of ${where}. Church Finder covers the United States, so try a wider distance or another spot.`);
-      showPins([], center, ++searchId, mode);
+      showPins([], center, mode);
       return;
     }
     render(mode);
@@ -468,18 +616,22 @@ async function search(target) {
 
 form.addEventListener('submit', (e) => {
   e.preventDefault();
-  const zip = zipInput.value.trim();
-  if (!isZip(zip)) {
-    say('Enter a valid 5-digit ZIP code.', true);
+  const text = zipInput.value.trim();
+  const zip = text.match(/^(\d{5})(-\d{4})?$/);
+  if (!text || (/^\d+(-\d+)?$/.test(text) && !(zip && isZip(zip[1])))) {
+    say(text ? 'Enter a valid 5-digit ZIP code.' : 'Enter a ZIP code or a city.', true);
     zipInput.focus();
-    return;
+  } else if (zip) {
+    search({ zip: zip[1] });
+  } else {
+    searchCity(text);
   }
-  search({ zip });
 });
 
 // Back to how the page looks on first load: no results, no pin, default fields and map view.
 function clearAll() {
   searchId++;
+  pinsRun++;
   current = null;
   pinDropped = false;
   app.classList.remove('searched');
@@ -502,12 +654,14 @@ function clearAll() {
 
 // Pick a random ZIP that has places; keeps the distance and denomination as they are.
 async function randomSearch() {
-  const byCell = await loadIndex();
-  if (!byCell) return say('Could not load results. Check your connection and try again.', true);
+  const run = searchId;
+  const index = await loadIndex();
+  if (!index) return say('Could not load results. Check your connection and try again.', true);
   try {
     for (let tries = 0; tries < 8; tries++) {
-      const zip3 = byCell.zip3s[Math.floor(Math.random() * byCell.zip3s.length)];
+      const zip3 = index.zip3s[Math.floor(Math.random() * index.zip3s.length)];
       const shard = await loadShard(zip3);
+      if (run !== searchId) return;                     // Reset or another search happened meanwhile
       if (!shard) continue;
       const zi = shard.fields.indexOf('zip');
       const zips = [...new Set(shard.rows.map((r) => r[zi]))].filter(isZip);
@@ -521,30 +675,34 @@ async function randomSearch() {
 
 radSelect.addEventListener('change', () => {
   if (!current) return;
-  search(current.zip ? { zip: current.zip } : { lat: current.center.lat, lon: current.center.lon });
+  search(current.target);
 });
 clearBtn.addEventListener('click', clearAll);
 randomBtn.addEventListener('click', randomSearch);
 
 // Load the map after the page is usable, not before.
 addEventListener('load', () => {
-  const start = () => ensureMap().catch(() => {});
+  const start = () => { ensureMap().catch(() => {}); loadIndex(); };
   'requestIdleCallback' in window ? requestIdleCallback(start) : setTimeout(start, 300);
 });
 
-// Support links like ?zip=94124&d=baptist.
+// Support links like ?zip=94124&d=baptist, or ?lat=32.22&lon=-110.97&label=Tucson, AZ.
 loadTaxonomy()
   .catch(console.error)
   .finally(() => {
     const p = new URLSearchParams(location.search);
     const lat = parseFloat(p.get('lat'));
     const lon = parseFloat(p.get('lon'));
-    const byPoint = Number.isFinite(lat) && Number.isFinite(lon);
+    const byPoint = Math.abs(lat) <= 90 && Math.abs(lon) <= 180;   // false for NaN too
     if (!byPoint && !isZip(p.get('zip') || '')) return;
-    (p.get('d') || '').split(',').filter((k) => leaves[k]).forEach((k) => selected.add(k));
+    (p.get('d') || '').split(',').filter((k) => leaves.has(k)).forEach((k) => selected.add(k));
     if (allBox) syncBoxes();
     if ([...radSelect.options].some((o) => o.value === p.get('r'))) radSelect.value = p.get('r');
-    if (byPoint) return search({ lat, lon, drop: true });
+    if (byPoint) {
+      const label = (p.get('label') || '').slice(0, 60);
+      if (label) zipInput.value = label;
+      return search(label ? { lat, lon, label } : { lat, lon, drop: true });
+    }
     zipInput.value = p.get('zip');
     form.requestSubmit();
   });

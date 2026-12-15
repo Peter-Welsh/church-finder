@@ -10,6 +10,7 @@
 <script src="app.js" defer></script>
 </head>
 <body>
+<noscript><p>Church Finder needs JavaScript to search and to show the map.</p></noscript>
 <main class="app">
   <section class="panel" id="panel" aria-label="Search and results">
     <div class="brand">
@@ -21,18 +22,18 @@
     </div>
     <div class="intro">
       <h1>Find a congregation near you</h1>
-      <p>Enter a ZIP code or click anywhere on the map to see nearby places. Select a denomination if you have one in mind.</p>
+      <p>Enter a ZIP code or a city, or click anywhere on the map to see nearby places. Select a denomination if you have one in mind.</p>
     </div>
     <form id="search" novalidate>
       <div class="fields">
         <div class="field zip">
-          <label for="zip">ZIP code</label>
-          <input id="zip" name="zip" inputmode="numeric" autocomplete="postal-code" maxlength="5" placeholder="e.g. 94124">
+          <label for="zip">ZIP code or city</label>
+          <input id="zip" name="zip" autocomplete="off" placeholder="e.g. 94124 or Tucson, AZ">
         </div>
         <div class="field den">
           <label for="den">Denomination</label>
-          <button type="button" id="den" class="combo" aria-haspopup="true" aria-expanded="false" aria-controls="den-panel"><span id="den-text">All denominations</span><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
-          <div id="den-panel" class="combo-panel" hidden></div>
+          <button type="button" id="den" class="combo" aria-expanded="false" aria-controls="den-panel"><span id="den-text">All denominations</span><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+          <div id="den-panel" class="combo-panel" role="group" aria-label="Denominations" hidden></div>
         </div>
         <div class="field rad">
           <label for="rad">Within</label>
@@ -51,12 +52,12 @@
         <button type="button" id="clear" class="secondary">Reset</button>
       </div>
     </form>
-    <div id="status" role="status" aria-live="polite"></div>
+    <div id="status" role="status"></div>
     <ol id="list" class="list"></ol>
     <p class="foot">Data: Overture Maps. Some denominations are inferred from names.</p>
   </section>
   <div class="mapwrap">
-    <div id="map" aria-label="Map of results"></div>
+    <div id="map" role="region" aria-label="Map of results"></div>
     <button type="button" id="show-panel" class="show-panel" aria-label="Show panel" aria-expanded="false" aria-controls="panel"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </div>
 </main>
