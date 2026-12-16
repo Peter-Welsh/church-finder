@@ -22,7 +22,7 @@ const MAX_RESULTS = 999;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const scrollBehavior = calm ? 'auto' : 'smooth';
 const duration = calm ? 0 : 600;
-const homeView = () => ({ center: [-98.5, 39.5], zoom: innerWidth < 800 ? 2.2 : 3.4 });
+const US48 = [[-125.5, 24], [-66, 50]];   // the lower 48 states: the map's first-load and Reset view
 
 const files = new Map();           // data path -> Promise of parsed JSON (null when the file does not exist)
 const labels = new Map();          // taxonomy key -> label, for badges
@@ -353,7 +353,8 @@ function ensureMap() {
           map = new maplibregl.Map({
             container: 'map',
             style: STYLE,
-            ...homeView(),
+            bounds: US48,
+            fitBoundsOptions: { padding: 20 },
             renderWorldCopies: false,
           });
           map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: false }), 'top-right');
@@ -411,7 +412,12 @@ async function showPins(shown, center, view) {
 function highlightCard(i) {
   const li = listEl.children[i];
   if (!li) return;
-  li.scrollIntoView({ block: 'nearest', behavior: scrollBehavior });
+  // Cards far from view are drawn lazily (content-visibility), so their positions are only estimates
+  // until they are drawn, and a long smooth scroll lands in the wrong place. Jump to far cards and
+  // glide to near ones.
+  const gap = Math.abs(li.getBoundingClientRect().top - listEl.getBoundingClientRect().top);
+  const far = gap > Math.min(listEl.clientHeight, innerHeight) * 2;
+  li.scrollIntoView({ block: 'nearest', behavior: far ? 'auto' : scrollBehavior });
   li.classList.add('on');
   setTimeout(() => li.classList.remove('on'), 1600);
 }
@@ -628,6 +634,12 @@ form.addEventListener('submit', (e) => {
   }
 });
 
+// Frame the lower 48 in the space the map has, north up and flat.
+function goHome() {
+  const view = map.cameraForBounds(US48, { padding: 20 });
+  if (view) map.easeTo({ ...view, bearing: 0, pitch: 0, duration });
+}
+
 // Back to how the page looks on first load: no results, no pin, default fields and map view.
 function clearAll() {
   searchId++;
@@ -648,7 +660,7 @@ function clearAll() {
   if (centerMarker) centerMarker.remove();
   centerMarker = null;
   history.replaceState(null, '', location.pathname);
-  if (map) map.easeTo({ ...homeView(), bearing: 0, pitch: 0, duration });
+  if (map) goHome();
   zipInput.focus();
 }
 
