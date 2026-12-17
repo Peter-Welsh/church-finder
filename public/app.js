@@ -33,6 +33,7 @@ let mapPromise = null;
 let map = null;
 let markers = [];
 let centerMarker = null;
+let popup = null;                // the speech bubble above a clicked place
 let pinDropped = false;           // true after the first pin drop; reset on Reset
 
 function el(tag, cls, text) {
@@ -102,6 +103,7 @@ function onPick() {
 function addNode(node, depth) {
   const row = el('label', 'opt');
   row.style.setProperty('--depth', depth);
+  if (depth === 0 && !node.children) row.classList.add('solo');
   const box = document.createElement('input');
   box.type = 'checkbox';
   checkboxes.set(node.key, box);
@@ -125,7 +127,7 @@ function buildPicker(tree) {
   all.append(allBox, 'All denominations');
   denPanel.append(all);
   for (const root of uiTree) {
-    denPanel.append(el('div', 'grp', root.plain));
+    if (root.children) denPanel.append(el('div', 'grp', root.plain));   // a lone entry gets no heading
     addNode(root, 0);
   }
   syncBoxes();
@@ -274,13 +276,8 @@ function badge(r) {
   return el('span', 'badge' + (isSolid(r) ? '' : ' hollow'), text);
 }
 
-function card(r, i) {
-  const li = el('li', 'card');
-  const pin = el('button', 'pin' + (isSolid(r) ? '' : ' hollow'), String(i + 1));
-  pin.type = 'button';
-  pin.setAttribute('aria-label', `Show ${r.name} on the map`);
-  pin.addEventListener('click', () => showOnMap(r));
-
+// What the list card and the map bubble both show: name, badge, distance, address and links.
+function details(r) {
   const address = [r.street, r.city, [r.state, r.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   const links = el('div', 'links');
   const site = r.website && safeUrl(r.website);
@@ -303,7 +300,16 @@ function card(r, i) {
   const meta = el('div', 'meta');
   meta.append(badge(r), el('span', 'dist', `${r.dist.toFixed(1)} mi`));
   body.append(el('h3', null, r.name), meta, el('span', 'addr', address), links);
-  li.append(pin, body);
+  return body;
+}
+
+function card(r, i) {
+  const li = el('li', 'card');
+  const pin = el('button', 'pin' + (isSolid(r) ? '' : ' hollow'), String(i + 1));
+  pin.type = 'button';
+  pin.setAttribute('aria-label', `Show ${r.name} on the map`);
+  pin.addEventListener('click', () => showOnMap(r));
+  li.append(pin, details(r));
   return li;
 }
 
@@ -385,6 +391,7 @@ async function showPins(shown, center, view) {
   if (run !== pinsRun) return;                        // newer pins replaced these, or Reset was pressed
   markers.forEach((k) => k.remove());
   markers = [];
+  closePopup();
   if (centerMarker) centerMarker.remove();
   centerMarker = center ? new maplibregl.Marker({ element: el('div', 'center') }).setLngLat([center.lon, center.lat]).addTo(m) : null;
   const bounds = new maplibregl.LngLatBounds();
@@ -392,7 +399,11 @@ async function showPins(shown, center, view) {
     const b = el('button', 'marker' + (isSolid(r) ? '' : ' hollow'), String(i + 1));
     b.type = 'button';
     b.setAttribute('aria-label', r.name);
-    b.addEventListener('click', (e) => { e.stopPropagation(); highlightCard(i); });
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openPopup(r);
+      if (listVisible()) highlightCard(i);
+    });
     markers.push(new maplibregl.Marker({ element: b }).setLngLat([r.lon, r.lat]).addTo(m));
   });
   if (view === 'keep') return;                        // leave the map where it is
@@ -407,6 +418,24 @@ async function showPins(shown, center, view) {
   shown.forEach((r) => bounds.extend([r.lon, r.lat]));
   if (center) bounds.extend([center.lon, center.lat]);
   m.fitBounds(bounds, { padding: 60, maxZoom: 15, duration });
+}
+
+// The list can only be seen next to the map, with the side panel open.
+const listVisible = () => !app.classList.contains('collapsed') && matchMedia('(min-width: 801px)').matches;
+
+function closePopup() {
+  if (popup) popup.remove();
+  popup = null;
+}
+
+// A speech bubble above a place on the map, with the same details as its list card.
+function openPopup(r) {
+  if (!map) return;
+  closePopup();
+  popup = new maplibregl.Popup({ offset: 20, maxWidth: '300px', closeOnClick: false, className: 'place-popup' })
+    .setLngLat([r.lon, r.lat])
+    .setDOMContent(details(r))
+    .addTo(map);
 }
 
 function highlightCard(i) {
@@ -425,6 +454,7 @@ function highlightCard(i) {
 function showOnMap(r) {
   if (!map) return;
   map.easeTo({ center: [r.lon, r.lat], zoom: 15, duration });
+  openPopup(r);
   $('map').scrollIntoView({ block: 'nearest', behavior: scrollBehavior });
 }
 
@@ -659,6 +689,7 @@ function clearAll() {
   markers = [];
   if (centerMarker) centerMarker.remove();
   centerMarker = null;
+  closePopup();
   history.replaceState(null, '', location.pathname);
   if (map) goHome();
   zipInput.focus();
@@ -690,6 +721,7 @@ radSelect.addEventListener('change', () => {
   search(current.target);
 });
 clearBtn.addEventListener('click', clearAll);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePopup(); });
 randomBtn.addEventListener('click', randomSearch);
 
 // Load the map after the page is usable, not before.

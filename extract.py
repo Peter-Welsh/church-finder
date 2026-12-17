@@ -37,7 +37,8 @@ random.seed(1)  # the printed samples are the same on every run
 # The picker is built from this tree. Group nodes have children. A leaf matches places whose
 # denomination value `d` equals its key, unless it lists other values in "match".
 # "christian" and "protestant" are the values for places Overture files under those headings
-# without naming a denomination. "other" (a generic place of worship) is in no leaf.
+# without naming a denomination, and "other" is a generic place of worship. Every value must be
+# matched by some leaf, so that ticking every box gives the same places as "All denominations".
 TREE = [
     {"key": "christian", "label": "Christian", "children": [
         {"key": "roman_catholic", "label": "Roman Catholic"},
@@ -68,6 +69,7 @@ TREE = [
         {"key": "hindu", "label": "Hindu"},
         {"key": "sikh", "label": "Sikh"},
     ]},
+    {"key": "other", "label": "Place of worship, type not listed", "noun": "unclassified"},
 ]
 
 OVERTURE = {
@@ -210,6 +212,15 @@ def write_cities(cities):
     return len(cities), len(by_letter), raw_total, gz_total
 
 
+def leaf_values(nodes):
+    """Every denomination value that some picker entry matches."""
+    for n in nodes:
+        if "children" in n:
+            yield from leaf_values(n["children"])
+        else:
+            yield from n.get("match", [n["key"]])
+
+
 def main():
     rows = load_rows()
     labels = collect_labels(TREE, {})
@@ -279,6 +290,11 @@ def main():
         cells[zip3].add(cell_id(lat, lon))
         stats[(d, inferred)] += 1
         kept += 1
+
+    unmatched = {d for d, _ in stats} - set(leaf_values(TREE))
+    if unmatched:
+        raise SystemExit(f"These denomination values match no picker entry, so ticking every box would not "
+                         f"give the same places as 'All denominations': {sorted(unmatched)}. Add them to TREE.")
 
     # Write into a fresh folder and swap it in, so a prefix with no places left
     # never keeps an old file.

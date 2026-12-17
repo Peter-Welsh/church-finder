@@ -53,6 +53,7 @@ select { appearance: none; padding-right: 32px; background: #fff url("data:image
 .grp { padding: 10px 12px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: #5B6B7B; }
 .opt { display: flex; align-items: center; gap: 8px; padding: 7px 12px 7px calc(12px + var(--depth, 0) * 18px); font-size: 14px; font-weight: 400; color: var(--ink); cursor: pointer; }
 .opt:hover { background: #F4F8F7; }
+.opt.solo { margin-top: 6px; border-top: 1px solid var(--line); }
 .opt input { flex: none; width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--accent); }
 input[type="checkbox"]:indeterminate { appearance: none; width: 16px; height: 16px; border: 1px solid var(--accent); border-radius: 3px; background: var(--accent); position: relative; }
 input[type="checkbox"]:indeterminate::after { content: ""; position: absolute; width: 8px; height: 2px; background: white; top: 50%; left: 50%; transform: translate(-50%, -50%); }
@@ -76,13 +77,18 @@ input[type="checkbox"]:indeterminate::after { content: ""; position: absolute; w
 .choice span { font-size: 12px; color: var(--muted); }
 
 .list { flex: 1; min-height: 0; margin: 0; padding: 0; overflow: auto; list-style: none; }
-.card { display: flex; gap: 12px; padding: 14px 24px; border-top: 1px solid #E3E9EE; transition: background .3s; content-visibility: auto; contain-intrinsic-size: auto 120px; }
+.card { display: flex; gap: 12px; padding: 14px 24px; border-top: 1px solid #E3E9EE; transition: background .3s; }
 .card.on { background: var(--tint); }
-.card .body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.card h3 { margin: 0; font-size: 15px; font-weight: 600; }
+/* Draw far-off cards lazily, only where the list scrolls in its own box. On a phone the whole page scrolls,
+   and the 120px estimate for undrawn cards makes the page height shift when it settles. */
+@media (min-width: 801px) {
+  .card { content-visibility: auto; contain-intrinsic-size: auto 120px; }
+}
+.body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.body h3 { margin: 0; font-size: 15px; font-weight: 600; }
 .addr { font-size: 13px; color: var(--muted); }
-.meta { display: flex; align-items: center; gap: 10px; }
-.dist { font-size: 12px; color: var(--muted); }
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.dist { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .links { display: flex; gap: 16px; font-size: 13px; }
 .links a { color: var(--accent); }
 .links .none { color: #5B6B7B; }
@@ -96,6 +102,11 @@ input[type="checkbox"]:indeterminate::after { content: ""; position: absolute; w
 .center { width: 18px; height: 18px; pointer-events: none; background: var(--ink); border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px var(--ink); }
 
 .foot { margin: 0; padding: 10px 24px; font-size: 12px; color: #5B6B7B; border-top: 1px solid var(--line); }
+
+/* The bubble above a clicked place. The prefix beats MapLibre's own stylesheet, which loads later. */
+.place-popup .maplibregl-popup-content { padding: 14px 16px; font: inherit; font-size: 14px; color: var(--ink); border-radius: 12px; box-shadow: 0 6px 24px rgba(18, 32, 47, .28); }
+.place-popup .maplibregl-popup-close-button { padding: 2px 8px; font-size: 18px; color: var(--muted); border-radius: 0 12px 0 8px; }
+.place-popup .body { padding-right: 14px; }
 
 noscript p { padding: 24px; }
 
