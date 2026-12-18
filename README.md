@@ -2,7 +2,7 @@
 
 Find a church, synagogue, mosque, temple or gurdwara near you: search by ZIP code, by city, or by clicking the map, then narrow the results by faith.
 
-**Live:** `<paste the Render URL here>`
+**Live:** <https://church-finder-w0cn.onrender.com/>
 
 Built on [Overture Maps](https://overturemaps.org) place data for a take-home assignment.
 
