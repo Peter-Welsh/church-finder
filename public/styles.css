@@ -117,6 +117,13 @@ input[type="checkbox"]:indeterminate::after { content: ""; position: absolute; w
 .place-popup .maplibregl-popup-close-button { padding: 2px 8px; font-size: 18px; color: var(--muted); border-radius: 0 12px 0 8px; }
 .place-popup .body { padding-right: 14px; }
 
+/* Finger-sized zoom and compass buttons on touch screens (MapLibre's are 29px). The prefix beats
+   MapLibre's own stylesheet, which loads later. */
+@media (pointer: coarse) {
+  .mapwrap .maplibregl-ctrl-group button { width: 44px; height: 44px; }
+  .mapwrap .maplibregl-ctrl-group .maplibregl-ctrl-icon { background-size: 38px; }
+}
+
 noscript p { padding: 24px; }
 
 @media (prefers-reduced-motion: reduce) {
