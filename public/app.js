@@ -18,7 +18,7 @@ const radSelect = $('rad');
 const clearBtn = $('clear');
 const randomBtn = $('random');
 const MAX_RESULTS = 999;
-const PHONE_PAGE = 25;             // cards drawn at a time on a phone
+const PHONE_PAGE = 10;             // cards drawn at a time on a phone
 const ACCENT = '#0F766E';          // same as --accent in styles.css
 const PIN_RADIUS = 15;             // drawn size of a map pin, in pixels
 
