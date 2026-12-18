@@ -18,11 +18,15 @@ const radSelect = $('rad');
 const clearBtn = $('clear');
 const randomBtn = $('random');
 const MAX_RESULTS = 999;
+const PHONE_PAGE = 25;             // cards drawn at a time on a phone
+const ACCENT = '#0F766E';          // same as --accent in styles.css
+const PIN_RADIUS = 15;             // drawn size of a map pin, in pixels
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const scrollBehavior = calm ? 'auto' : 'smooth';
 const duration = calm ? 0 : 600;
 const US48 = [[-125.5, 24], [-66, 50]];   // the lower 48 states: the map's first-load and Reset view
+const wide = matchMedia('(min-width: 801px)');   // panel beside the map; styles.css uses the same width
 
 const files = new Map();           // data path -> Promise of parsed JSON (null when the file does not exist)
 const labels = new Map();          // taxonomy key -> label, for badges
@@ -31,7 +35,7 @@ let searchId = 0;
 let pinsRun = 0;
 let mapPromise = null;
 let map = null;
-let markers = [];
+let shownRows = [];               // the places in the list and on the map, nearest first
 let centerMarker = null;
 let popup = null;                // the speech bubble above a clicked place
 let pinDropped = false;           // true after the first pin drop; reset on Reset
@@ -313,6 +317,25 @@ function card(r, i) {
   return li;
 }
 
+// Draws cards up to `count`. Anything left over waits behind a "Show more" button.
+function drawCards(count) {
+  const more = listEl.querySelector('.more');
+  if (more) more.remove();
+  const have = listEl.children.length;
+  listEl.append(...shownRows.slice(have, count).map((r, k) => card(r, have + k)));
+  const drawn = listEl.children.length;
+  if (drawn >= shownRows.length) return;
+  const li = el('li', 'more');
+  const btn = el('button', 'secondary', `Show ${Math.min(PHONE_PAGE, shownRows.length - drawn)} more`);
+  btn.type = 'button';
+  btn.addEventListener('click', () => {
+    drawCards(drawn + PHONE_PAGE);
+    listEl.children[drawn].querySelector('.pin').focus({ preventScroll: true });
+  });
+  li.append(btn);
+  listEl.append(li);
+}
+
 function say(text, isError) {
   statusEl.className = isError ? 'error' : '';
   statusEl.textContent = text;
@@ -338,11 +361,84 @@ function render(view) {
     statusEl.append(el('p', null, `Showing the nearest ${MAX_RESULTS}. Choose a denomination or a smaller distance to see fewer.`));
   }
 
-  listEl.replaceChildren(...shown.map(card));
+  shownRows = shown;
+  listEl.replaceChildren();
+  drawCards(wide.matches ? shown.length : PHONE_PAGE);   // hundreds of cards at once stall a phone
   showPins(shown, center, view || (current.zip ? 'fit' : 'keep'));
 }
 
 /* ---------- Map: loaded after first paint, never blocks the form ---------- */
+
+// Padding that centers the lower 48 in the part of the map on the first screen. On a phone the
+// map sits under the panel, so its bottom can be out of sight. At least 140px is always used.
+function homePadding() {
+  const box = $('map').getBoundingClientRect();
+  const hidden = Math.max(0, box.bottom + scrollY - innerHeight);
+  return { top: 20, right: 20, left: 20, bottom: 20 + Math.min(hidden, Math.max(0, box.height - 140)) };
+}
+
+// Pins are map layers, not one page element each, so hundreds of them stay smooth on a phone.
+// Nearer places are drawn on top and get their number first; where dots crowd together, the
+// other numbers appear on zooming in.
+function addPinLayers(m) {
+  m.addSource('places', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  m.addLayer({
+    id: 'places-dot',
+    type: 'circle',
+    source: 'places',
+    layout: { 'circle-sort-key': ['-', ['get', 'i']] },
+    paint: {
+      'circle-radius': PIN_RADIUS - 2,
+      'circle-color': ['case', ['get', 'solid'], ACCENT, '#fff'],
+      'circle-stroke-width': 2,
+      'circle-stroke-color': ACCENT,
+    },
+  });
+  m.addLayer({
+    id: 'places-num',
+    type: 'symbol',
+    source: 'places',
+    layout: {
+      'text-field': ['get', 'n'],
+      'text-font': ['Noto Sans Bold'],
+      'text-size': 12,
+      'text-padding': 6,
+      'symbol-sort-key': ['get', 'i'],
+    },
+    paint: { 'text-color': ['case', ['get', 'solid'], '#fff', ACCENT] },
+  });
+  m.on('mouseenter', 'places-dot', () => { m.getCanvas().style.cursor = 'pointer'; });
+  m.on('mouseleave', 'places-dot', () => { m.getCanvas().style.cursor = 'crosshair'; });
+}
+
+function drawPins(rows) {
+  map.getSource('places').setData({
+    type: 'FeatureCollection',
+    features: rows.map((r, i) => ({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [r.lon, r.lat] },
+      properties: { i, n: String(i + 1), solid: isSolid(r) },
+    })),
+  });
+}
+
+// Index of the pin at a screen point, or null. Allows a few pixels of slack for fingers. Where
+// pins overlap, the one drawn on top (the nearest place) wins.
+function pinAt(point) {
+  if (!map.getLayer('places-dot')) return null;       // tapped before the style finished loading
+  const box = [[point.x - 4, point.y - 4], [point.x + 4, point.y + 4]];
+  let best = null;
+  let bestScore = Infinity;
+  for (const { properties: { i } } of map.queryRenderedFeatures(box, { layers: ['places-dot'] })) {
+    const r = shownRows[i];
+    if (!r) continue;                                 // left over from the previous search
+    const at = map.project([r.lon, r.lat]);
+    const off = Math.hypot(at.x - point.x, at.y - point.y);
+    const score = off <= PIN_RADIUS ? i : MAX_RESULTS + off;
+    if (score < bestScore) { best = i; bestScore = score; }
+  }
+  return best;
+}
 
 function ensureMap() {
   if (!mapPromise) {
@@ -360,16 +456,21 @@ function ensureMap() {
             container: 'map',
             style: STYLE,
             bounds: US48,
-            fitBoundsOptions: { padding: 20 },
+            fitBoundsOptions: { padding: homePadding() },
             renderWorldCopies: false,
           });
           map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: false }), 'top-right');
           map.getCanvas().style.cursor = 'crosshair';
-          map.on('click', (e) => search({ lat: e.lngLat.lat, lon: e.lngLat.lng, drop: true }));
+          map.on('click', (e) => {
+            const i = pinAt(e.point);
+            if (i === null) return search({ lat: e.lngLat.lat, lon: e.lngLat.lng, drop: true });
+            openPopup(shownRows[i]);
+            if (listVisible()) highlightCard(i);
+          });
           map.on('styleimagemissing', (e) => {   // quiet warnings about unused style icons
             if (!map.hasImage(e.id)) map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) });
           });
-          map.once('load', () => resolve(map));
+          map.once('load', () => { addPinLayers(map); resolve(map); });
         } catch (err) {                       // e.g. WebGL is turned off in this browser
           map = null;
           const box = $('map');
@@ -389,23 +490,13 @@ async function showPins(shown, center, view) {
   let m;
   try { m = await ensureMap(); } catch { return; }   // the list still works without a map
   if (run !== pinsRun) return;                        // newer pins replaced these, or Reset was pressed
-  markers.forEach((k) => k.remove());
-  markers = [];
   closePopup();
   if (centerMarker) centerMarker.remove();
   centerMarker = center ? new maplibregl.Marker({ element: el('div', 'center') }).setLngLat([center.lon, center.lat]).addTo(m) : null;
+  m.resize();                                         // the map's height on a phone changes after a search
+  shownRows = shown;
+  drawPins(shown);
   const bounds = new maplibregl.LngLatBounds();
-  shown.forEach((r, i) => {
-    const b = el('button', 'marker' + (isSolid(r) ? '' : ' hollow'), String(i + 1));
-    b.type = 'button';
-    b.setAttribute('aria-label', r.name);
-    b.addEventListener('click', (e) => {
-      e.stopPropagation();
-      openPopup(r);
-      if (listVisible()) highlightCard(i);
-    });
-    markers.push(new maplibregl.Marker({ element: b }).setLngLat([r.lon, r.lat]).addTo(m));
-  });
   if (view === 'keep') return;                        // leave the map where it is
   if (view === 'pan') {                               // later pin drops: keep the zoom, center on the pin
     if (center) m.easeTo({ center: [center.lon, center.lat], duration });
@@ -421,7 +512,7 @@ async function showPins(shown, center, view) {
 }
 
 // The list can only be seen next to the map, with the side panel open.
-const listVisible = () => !app.classList.contains('collapsed') && matchMedia('(min-width: 801px)').matches;
+const listVisible = () => !app.classList.contains('collapsed') && wide.matches;
 
 function closePopup() {
   if (popup) popup.remove();
@@ -439,6 +530,8 @@ function openPopup(r) {
 }
 
 function highlightCard(i) {
+  const drawn = listEl.querySelectorAll('.card').length;
+  if (drawn) drawCards(Math.max(i + 1, drawn));       // e.g. after rotating a phone; never refill a cleared list
   const li = listEl.children[i];
   if (!li) return;
   // Cards far from view are drawn lazily (content-visibility), so their positions are only estimates
@@ -666,7 +759,8 @@ form.addEventListener('submit', (e) => {
 
 // Frame the lower 48 in the space the map has, north up and flat.
 function goHome() {
-  const view = map.cameraForBounds(US48, { padding: 20 });
+  map.resize();                                       // the panel has just changed size
+  const view = map.cameraForBounds(US48, { padding: homePadding() });
   if (view) map.easeTo({ ...view, bearing: 0, pitch: 0, duration });
 }
 
@@ -685,8 +779,8 @@ function clearAll() {
   statusEl.replaceChildren();
   statusEl.className = '';
   listEl.replaceChildren();
-  markers.forEach((k) => k.remove());
-  markers = [];
+  shownRows = [];
+  if (map && map.getSource('places')) drawPins([]);
   if (centerMarker) centerMarker.remove();
   centerMarker = null;
   closePopup();

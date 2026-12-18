@@ -95,11 +95,13 @@ input[type="checkbox"]:indeterminate::after { content: ""; position: absolute; w
 .badge { align-self: flex-start; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; color: var(--accent-dark); background: var(--tint); }
 .badge.hollow { color: #3D4B59; background: #fff; border: 1px dashed #5B6B7B; }
 
-.pin, .marker { display: grid; place-items: center; flex: none; padding: 0; font: 600 12px system-ui, sans-serif; color: #fff; background: var(--accent); border: 2px solid var(--accent); border-radius: 50%; cursor: pointer; }
+.pin { display: grid; place-items: center; flex: none; padding: 0; font: 600 12px system-ui, sans-serif; color: #fff; background: var(--accent); border: 2px solid var(--accent); border-radius: 50%; cursor: pointer; }
 .pin { width: 28px; height: 28px; }
-.marker { width: 30px; height: 30px; box-shadow: 0 1px 4px rgba(0, 0, 0, .4); }
-.pin.hollow, .marker.hollow { color: var(--accent); background: #fff; }
+.pin.hollow { color: var(--accent); background: #fff; }
 .center { width: 18px; height: 18px; pointer-events: none; background: var(--ink); border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px var(--ink); }
+
+.more { padding: 12px 24px; border-top: 1px solid #E3E9EE; }
+.more button { width: 100%; }
 
 .foot { margin: 0; padding: 10px 24px; font-size: 12px; color: #5B6B7B; border-top: 1px solid var(--line); }
 
@@ -114,10 +116,23 @@ noscript p { padding: 24px; }
   .card { transition: none; }
 }
 
+/* Phones: the page scrolls as one column. The panel is kept short so that on first load the map
+   fills the rest of the screen. */
 @media (max-width: 800px) {
-  .app { display: block; height: auto; }
-  .panel { border-right: 0; }
-  .list { overflow: visible; }
-  .mapwrap { height: 60vh; min-height: 320px; }
-  .app.collapsed .mapwrap { height: 100dvh; }
+  .app { display: flex; flex-direction: column; height: auto; min-height: 100vh; min-height: 100dvh; }
+  .panel { flex: none; border-right: 0; }
+  .list { flex: none; overflow: visible; }
+  .mapwrap { flex: 1 0 220px; }
+  .app.searched .mapwrap { flex: none; height: 60vh; min-height: 320px; }
+  .app.collapsed .mapwrap { flex: none; height: 100dvh; }
+
+  .brand { padding: 12px 20px 0; }
+  .intro { padding: 10px 20px 0; }
+  .intro h1 { font-size: 22px; }
+  form { gap: 10px; padding: 12px 20px; }
+  .fields { flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+  .fields .zip { flex: 1 0 100%; }
+  .fields .den { flex: 1; }
+  .fields .rad { flex: none; width: 104px; }
+  .foot { padding: 8px 20px; }
 }
