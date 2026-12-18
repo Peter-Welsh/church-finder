@@ -147,7 +147,7 @@ function buildPicker(tree) {
     selected.clear();
     syncBoxes();
     onPick();
-    if (singlePick()) closeAfterPick();
+    closeAfterPick();                                // nothing left to add to "All faiths"
   });
   all.append(allBox, 'All faiths');
   denPanel.append(all);
