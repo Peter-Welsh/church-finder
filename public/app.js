@@ -21,6 +21,7 @@ const MAX_RESULTS = 999;
 const PHONE_PAGE = 10;             // cards drawn at a time on a phone
 const ACCENT = '#0F766E';          // same as --accent in styles.css
 const PIN_RADIUS = 15;             // drawn size of a map pin, in pixels
+const INK = '#12202F';             // same as --ink in styles.css
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const scrollBehavior = calm ? 'auto' : 'smooth';
@@ -36,7 +37,7 @@ let pinsRun = 0;
 let mapPromise = null;
 let map = null;
 let shownRows = [];               // the places in the list and on the map, nearest first
-let centerMarker = null;
+let centerPoint = null;           // { lat, lon } searched around, marked on the map
 let popup = null;                // the speech bubble above a clicked place
 let pinDropped = false;           // true after the first pin drop; reset on Reset
 
@@ -430,6 +431,24 @@ function pinSprite(number, solid, ratio) {
   return pinArt.get(key);
 }
 
+// Marks the searched spot, under the pins so it never hides a number. It is a dot; when a pin covers it,
+// a ring shows around the pin too, and the dot still peeks out if the pin is only partly over it.
+function paintCenter(ratio) {
+  if (!centerPoint) return;
+  const { x, y } = map.project([centerPoint.lon, centerPoint.lat]);
+  const covered = shownRows.some((r) => {
+    const at = map.project([r.lon, r.lat]);
+    return Math.hypot(at.x - x, at.y - y) < PIN_RADIUS;
+  });
+  const rings = covered ? [[PIN_RADIUS + 5, INK], [PIN_RADIUS + 2, '#fff'], [6, INK]] : [[11, INK], [9, '#fff'], [6, INK]];
+  for (const [radius, color] of rings) {
+    pinPen.beginPath();
+    pinPen.arc(x * ratio, y * ratio, radius * ratio, 0, Math.PI * 2);
+    pinPen.fillStyle = color;
+    pinPen.fill();
+  }
+}
+
 // Redraws every pin where the map now is. The farthest go first, so the nearest end up on top.
 function paintPins() {
   if (!map) return;
@@ -442,6 +461,7 @@ function paintPins() {
     pinLayer.style.height = `${height}px`;
   }
   pinPen.clearRect(0, 0, pinLayer.width, pinLayer.height);
+  paintCenter(ratio);
   const size = PIN_RADIUS * 2 + 2;
   for (let i = shownRows.length - 1; i >= 0; i--) {
     const r = shownRows[i];
@@ -523,8 +543,7 @@ async function showPins(shown, center, view) {
   try { m = await ensureMap(); } catch { return; }   // the list still works without a map
   if (run !== pinsRun) return;                        // newer pins replaced these, or Reset was pressed
   closePopup();
-  if (centerMarker) centerMarker.remove();
-  centerMarker = center ? new maplibregl.Marker({ element: el('div', 'center') }).setLngLat([center.lon, center.lat]).addTo(m) : null;
+  centerPoint = center;
   m.resize();                                         // the map's height on a phone changes after a search
   shownRows = shown;
   paintPins();
@@ -815,9 +834,8 @@ function clearAll() {
   statusEl.className = '';
   listEl.replaceChildren();
   shownRows = [];
+  centerPoint = null;
   paintPins();
-  if (centerMarker) centerMarker.remove();
-  centerMarker = null;
   closePopup();
   history.replaceState(null, '', location.pathname);
   if (map) goHome();
