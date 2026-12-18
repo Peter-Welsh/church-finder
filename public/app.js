@@ -377,59 +377,68 @@ function homePadding() {
   return { top: 20, right: 20, left: 20, bottom: 20 + Math.min(hidden, Math.max(0, box.height - 140)) };
 }
 
-// Pins are map layers, not one page element each, so hundreds of them stay smooth on a phone.
-// Nearer places are drawn on top and get their number first; where dots crowd together, the
-// other numbers appear on zooming in.
-function addPinLayers(m) {
+// Pins are one map layer, not a page element each, so hundreds of them stay smooth on a phone.
+// Each pin is a picture of a circle with its number on it, so every circle keeps its number and
+// overlapping pins stack as whole pins, the nearest on top.
+const PIN_SCALE = Math.min(window.devicePixelRatio || 1, 2);   // sharpness, capped to save memory
+const pinCanvas = document.createElement('canvas');
+pinCanvas.width = pinCanvas.height = Math.round((PIN_RADIUS * 2 + 2) * PIN_SCALE);
+const pinPen = pinCanvas.getContext('2d', { willReadFrequently: true });
+
+function pinImage(text, solid) {
+  const mid = PIN_RADIUS + 1;
+  pinPen.setTransform(PIN_SCALE, 0, 0, PIN_SCALE, 0, 0);
+  pinPen.clearRect(0, 0, mid * 2, mid * 2);
+  pinPen.beginPath();
+  pinPen.arc(mid, mid, PIN_RADIUS - 1, 0, Math.PI * 2);
+  pinPen.fillStyle = solid ? ACCENT : '#fff';
+  pinPen.fill();
+  pinPen.lineWidth = 2;
+  pinPen.strokeStyle = ACCENT;
+  pinPen.stroke();
+  pinPen.fillStyle = solid ? '#fff' : ACCENT;
+  pinPen.font = '600 12px system-ui, sans-serif';
+  pinPen.textAlign = 'center';
+  pinPen.textBaseline = 'middle';
+  pinPen.fillText(text, mid, mid + 0.5);
+  return pinPen.getImageData(0, 0, pinCanvas.width, pinCanvas.height);
+}
+
+function addPinLayer(m) {
   m.addSource('places', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   m.addLayer({
-    id: 'places-dot',
-    type: 'circle',
-    source: 'places',
-    layout: { 'circle-sort-key': ['-', ['get', 'i']] },
-    paint: {
-      'circle-radius': PIN_RADIUS - 2,
-      'circle-color': ['case', ['get', 'solid'], ACCENT, '#fff'],
-      'circle-stroke-width': 2,
-      'circle-stroke-color': ACCENT,
-    },
-  });
-  m.addLayer({
-    id: 'places-num',
+    id: 'places-pin',
     type: 'symbol',
     source: 'places',
     layout: {
-      'text-field': ['get', 'n'],
-      'text-font': ['Noto Sans Bold'],
-      'text-size': 12,
-      'text-padding': 6,
-      'symbol-sort-key': ['get', 'i'],
+      'icon-image': ['get', 'icon'],
+      'icon-allow-overlap': true,          // never drop a pin because another is in the way
+      'icon-ignore-placement': true,
+      'symbol-sort-key': ['-', ['get', 'i']],
     },
-    paint: { 'text-color': ['case', ['get', 'solid'], '#fff', ACCENT] },
   });
-  m.on('mouseenter', 'places-dot', () => { m.getCanvas().style.cursor = 'pointer'; });
-  m.on('mouseleave', 'places-dot', () => { m.getCanvas().style.cursor = 'crosshair'; });
+  m.on('mouseenter', 'places-pin', () => { m.getCanvas().style.cursor = 'pointer'; });
+  m.on('mouseleave', 'places-pin', () => { m.getCanvas().style.cursor = 'crosshair'; });
 }
 
 function drawPins(rows) {
-  map.getSource('places').setData({
-    type: 'FeatureCollection',
-    features: rows.map((r, i) => ({
-      type: 'Feature',
-      geometry: { type: 'Point', coordinates: [r.lon, r.lat] },
-      properties: { i, n: String(i + 1), solid: isSolid(r) },
-    })),
+  const features = rows.map((r, i) => {
+    const solid = isSolid(r);
+    const icon = `pin-${i + 1}${solid ? '' : '-hollow'}`;
+    if (!map.hasImage(icon)) map.addImage(icon, pinImage(String(i + 1), solid), { pixelRatio: PIN_SCALE });
+    return { type: 'Feature', geometry: { type: 'Point', coordinates: [r.lon, r.lat] }, properties: { i, icon } };
   });
+  map.getSource('places').setData({ type: 'FeatureCollection', features });
 }
 
 // Index of the pin at a screen point, or null. Allows a few pixels of slack for fingers. Where
 // pins overlap, the one drawn on top (the nearest place) wins.
 function pinAt(point) {
-  if (!map.getLayer('places-dot')) return null;       // tapped before the style finished loading
+  if (!map.getLayer('places-pin')) return null;       // tapped before the style finished loading
   const box = [[point.x - 4, point.y - 4], [point.x + 4, point.y + 4]];
   let best = null;
   let bestScore = Infinity;
-  for (const { properties: { i } } of map.queryRenderedFeatures(box, { layers: ['places-dot'] })) {
+  for (const { properties: { i } } of map.queryRenderedFeatures(box, { layers: ['places-pin'] })) {
     const r = shownRows[i];
     if (!r) continue;                                 // left over from the previous search
     const at = map.project([r.lon, r.lat]);
@@ -470,7 +479,7 @@ function ensureMap() {
           map.on('styleimagemissing', (e) => {   // quiet warnings about unused style icons
             if (!map.hasImage(e.id)) map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) });
           });
-          map.once('load', () => { addPinLayers(map); resolve(map); });
+          map.once('load', () => { addPinLayer(map); resolve(map); });
         } catch (err) {                       // e.g. WebGL is turned off in this browser
           map = null;
           const box = $('map');
