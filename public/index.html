@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Church Finder: find a congregation by ZIP code and denomination</title>
-<meta name="description" content="Find churches, synagogues, mosques and temples by ZIP code and denomination, using open Overture Maps data.">
+<title>Church Finder: find a congregation by ZIP code and faith</title>
+<meta name="description" content="Find churches, synagogues, mosques and temples by ZIP code and faith, using open Overture Maps data.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="styles.css">
 <script src="app.js" defer></script>
@@ -22,7 +22,7 @@
     </div>
     <div class="intro">
       <h1>Find a congregation near you</h1>
-      <p>Enter a ZIP code or a city, or click anywhere on the map to see nearby places. Select a denomination if you have one in mind.</p>
+      <p>Enter a ZIP code or a city, or click anywhere on the map to see nearby places. Select a faith if you have one in mind.</p>
     </div>
     <form id="search" novalidate>
       <div class="fields">
@@ -31,9 +31,9 @@
           <input id="zip" name="zip" autocomplete="off" placeholder="e.g. 94124 or Tucson, AZ">
         </div>
         <div class="field den">
-          <label for="den">Denomination</label>
-          <button type="button" id="den" class="combo" aria-expanded="false" aria-controls="den-panel"><span id="den-text">All denominations</span><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
-          <div id="den-panel" class="combo-panel" role="group" aria-label="Denominations" hidden></div>
+          <label for="den">Faith</label>
+          <button type="button" id="den" class="combo" aria-expanded="false" aria-controls="den-panel"><span id="den-text">All faiths</span><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+          <div id="den-panel" class="combo-panel" role="group" aria-label="Faiths" hidden></div>
         </div>
         <div class="field rad">
           <label for="rad">Within</label>
@@ -54,7 +54,7 @@
     </form>
     <div id="status" role="status"></div>
     <ol id="list" class="list"></ol>
-    <p class="foot">Data: Overture Maps. Some denominations are inferred from names.</p>
+    <p class="foot">Data: Overture Maps. Some faiths and denominations are inferred from names.</p>
   </section>
   <div class="mapwrap">
     <div id="map" role="region" aria-label="Map of results"></div>

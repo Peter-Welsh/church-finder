@@ -94,7 +94,7 @@ function syncBoxes() {
   uiTree.forEach(walk);
   allBox.checked = selected.size === 0;
   const p = parts();
-  denText.textContent = !p.length ? 'All denominations' : p.length <= 2 ? p.map((n) => n.plain).join(', ') : `${p.length} selected`;
+  denText.textContent = !p.length ? 'All faiths' : p.length <= 2 ? p.map((n) => n.plain).join(', ') : `${p.length} selected`;
 }
 
 function onPick() {
@@ -102,6 +102,17 @@ function onPick() {
   current.den = [...selected];
   syncUrl();
   render();
+}
+
+// The first faith picked (after first load or Reset) is a single choice that closes the picker, so
+// people who don't know to click away aren't left with it covering the Search button. From then on
+// it takes several and stays open.
+let hasPicked = false;
+const singlePick = () => !hasPicked;
+
+function closeAfterPick() {
+  setOpen(false);
+  denBtn.focus();
 }
 
 function addNode(node, depth) {
@@ -113,9 +124,14 @@ function addNode(node, depth) {
   checkboxes.set(node.key, box);
   if (!node.children) leaves.set(node.key, node);
   box.addEventListener('change', () => {
-    for (const k of leafKeys(node)) (box.checked ? selected.add(k) : selected.delete(k));
+    const single = singlePick();
+    const add = single || box.checked;                // a single choice replaces what was there
+    if (single) selected.clear();
+    for (const k of leafKeys(node)) (add ? selected.add(k) : selected.delete(k));
+    hasPicked = true;
     syncBoxes();
     onPick();
+    if (single) closeAfterPick();
   });
   row.append(box, node.label);
   denPanel.append(row);
@@ -127,8 +143,13 @@ function buildPicker(tree) {
   const all = el('label', 'opt');
   allBox = document.createElement('input');
   allBox.type = 'checkbox';
-  allBox.addEventListener('change', () => { selected.clear(); syncBoxes(); onPick(); });
-  all.append(allBox, 'All denominations');
+  allBox.addEventListener('change', () => {          // "All faiths" is not a pick of a faith
+    selected.clear();
+    syncBoxes();
+    onPick();
+    if (singlePick()) closeAfterPick();
+  });
+  all.append(allBox, 'All faiths');
   denPanel.append(all);
   for (const root of uiTree) {
     if (root.children) denPanel.append(el('div', 'grp', root.plain));   // a lone entry gets no heading
@@ -146,6 +167,7 @@ async function loadTaxonomy() {
 
 const denField = denBtn.parentElement;
 function setOpen(open) {
+  denPanel.classList.toggle('single', singlePick());
   denPanel.hidden = !open;
   denBtn.setAttribute('aria-expanded', String(open));
 }
@@ -356,9 +378,9 @@ function render(view) {
   statusEl.className = '';
   const area = `within ${radius} ${radius === 1 ? 'mile' : 'miles'} of ${where}`;
   statusEl.append(el('h2', null, matched.length ? `${matched.length.toLocaleString()} ${noun} ${area}` : `No ${noun} found ${area}`));
-  if (names.length > 1) statusEl.append(el('p', null, names.length > 3 ? `${names.length} denominations selected.` : names.map((n) => n.plain).join(', ') + '.'));
+  if (names.length > 1) statusEl.append(el('p', null, names.length > 3 ? `${names.length} faiths selected.` : names.map((n) => n.plain).join(', ') + '.'));
   if (matched.length > MAX_RESULTS) {
-    statusEl.append(el('p', null, `Showing the nearest ${MAX_RESULTS}. Choose a denomination or a smaller distance to see fewer.`));
+    statusEl.append(el('p', null, `Showing the nearest ${MAX_RESULTS}. Choose a faith or a smaller distance to see fewer.`));
   }
 
   shownRows = shown;
@@ -377,76 +399,77 @@ function homePadding() {
   return { top: 20, right: 20, left: 20, bottom: 20 + Math.min(hidden, Math.max(0, box.height - 140)) };
 }
 
-// Pins are one map layer, not a page element each, so hundreds of them stay smooth on a phone.
-// Each pin is a picture of a circle with its number on it, so every circle keeps its number and
-// overlapping pins stack as whole pins, the nearest on top.
-const PIN_SCALE = Math.min(window.devicePixelRatio || 1, 2);   // sharpness, capped to save memory
-const pinCanvas = document.createElement('canvas');
-pinCanvas.width = pinCanvas.height = Math.round((PIN_RADIUS * 2 + 2) * PIN_SCALE);
-const pinPen = pinCanvas.getContext('2d', { willReadFrequently: true });
+// Pins are drawn on one plain canvas laid over the map, not one page element each, so hundreds of
+// them stay smooth on a phone. Each pin is drawn once, kept, and stamped into place on every frame.
+const pinArt = new Map();          // number + style -> small canvas holding that pin
+const pinLayer = el('canvas', 'pins');
+const pinPen = pinLayer.getContext('2d');
 
-function pinImage(text, solid) {
-  const mid = PIN_RADIUS + 1;
-  pinPen.setTransform(PIN_SCALE, 0, 0, PIN_SCALE, 0, 0);
-  pinPen.clearRect(0, 0, mid * 2, mid * 2);
-  pinPen.beginPath();
-  pinPen.arc(mid, mid, PIN_RADIUS - 1, 0, Math.PI * 2);
-  pinPen.fillStyle = solid ? ACCENT : '#fff';
-  pinPen.fill();
-  pinPen.lineWidth = 2;
-  pinPen.strokeStyle = ACCENT;
-  pinPen.stroke();
-  pinPen.fillStyle = solid ? '#fff' : ACCENT;
-  pinPen.font = '600 12px system-ui, sans-serif';
-  pinPen.textAlign = 'center';
-  pinPen.textBaseline = 'middle';
-  pinPen.fillText(text, mid, mid + 0.5);
-  return pinPen.getImageData(0, 0, pinCanvas.width, pinCanvas.height);
+function pinSprite(number, solid, ratio) {
+  const key = `${number} ${solid} ${ratio}`;
+  if (!pinArt.has(key)) {
+    const mid = PIN_RADIUS + 1;
+    const art = el('canvas');
+    art.width = art.height = Math.round(mid * 2 * ratio);
+    const pen = art.getContext('2d');
+    pen.scale(ratio, ratio);
+    pen.beginPath();
+    pen.arc(mid, mid, PIN_RADIUS - 1, 0, Math.PI * 2);
+    pen.fillStyle = solid ? ACCENT : '#fff';
+    pen.fill();
+    pen.lineWidth = 2;
+    pen.strokeStyle = ACCENT;
+    pen.stroke();
+    pen.fillStyle = solid ? '#fff' : ACCENT;
+    pen.font = '600 12px system-ui, sans-serif';
+    pen.textAlign = 'center';
+    pen.textBaseline = 'middle';
+    pen.fillText(String(number), mid, mid + 0.5);
+    pinArt.set(key, art);
+  }
+  return pinArt.get(key);
+}
+
+// Redraws every pin where the map now is. The farthest go first, so the nearest end up on top.
+function paintPins() {
+  if (!map) return;
+  const { clientWidth: width, clientHeight: height } = map.getCanvas();
+  const ratio = window.devicePixelRatio || 1;
+  if (pinLayer.width !== Math.round(width * ratio) || pinLayer.height !== Math.round(height * ratio)) {
+    pinLayer.width = Math.round(width * ratio);
+    pinLayer.height = Math.round(height * ratio);
+    pinLayer.style.width = `${width}px`;
+    pinLayer.style.height = `${height}px`;
+  }
+  pinPen.clearRect(0, 0, pinLayer.width, pinLayer.height);
+  const size = PIN_RADIUS * 2 + 2;
+  for (let i = shownRows.length - 1; i >= 0; i--) {
+    const r = shownRows[i];
+    const { x, y } = map.project([r.lon, r.lat]);
+    if (x < -size || y < -size || x > width + size || y > height + size) continue;   // out of view
+    pinPen.drawImage(pinSprite(i + 1, isSolid(r), ratio), Math.round((x - size / 2) * ratio), Math.round((y - size / 2) * ratio));
+  }
+}
+
+// Index of the pin at a screen point, or null. Where pins overlap, the one on top (the nearest
+// place) wins; a tap just outside a pin still counts, for fingers.
+function pinAt(point) {
+  let best = null;
+  let bestOff = PIN_RADIUS + 4;
+  for (let i = 0; i < shownRows.length; i++) {
+    const at = map.project([shownRows[i].lon, shownRows[i].lat]);
+    const off = Math.hypot(at.x - point.x, at.y - point.y);
+    if (off <= PIN_RADIUS) return i;
+    if (off <= bestOff) { best = i; bestOff = off; }
+  }
+  return best;
 }
 
 function addPinLayer(m) {
-  m.addSource('places', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-  m.addLayer({
-    id: 'places-pin',
-    type: 'symbol',
-    source: 'places',
-    layout: {
-      'icon-image': ['get', 'icon'],
-      'icon-allow-overlap': true,          // never drop a pin because another is in the way
-      'icon-ignore-placement': true,
-      'symbol-sort-key': ['-', ['get', 'i']],
-    },
-  });
-  m.on('mouseenter', 'places-pin', () => { m.getCanvas().style.cursor = 'pointer'; });
-  m.on('mouseleave', 'places-pin', () => { m.getCanvas().style.cursor = 'crosshair'; });
-}
-
-function drawPins(rows) {
-  const features = rows.map((r, i) => {
-    const solid = isSolid(r);
-    const icon = `pin-${i + 1}${solid ? '' : '-hollow'}`;
-    if (!map.hasImage(icon)) map.addImage(icon, pinImage(String(i + 1), solid), { pixelRatio: PIN_SCALE });
-    return { type: 'Feature', geometry: { type: 'Point', coordinates: [r.lon, r.lat] }, properties: { i, icon } };
-  });
-  map.getSource('places').setData({ type: 'FeatureCollection', features });
-}
-
-// Index of the pin at a screen point, or null. Allows a few pixels of slack for fingers. Where
-// pins overlap, the one drawn on top (the nearest place) wins.
-function pinAt(point) {
-  if (!map.getLayer('places-pin')) return null;       // tapped before the style finished loading
-  const box = [[point.x - 4, point.y - 4], [point.x + 4, point.y + 4]];
-  let best = null;
-  let bestScore = Infinity;
-  for (const { properties: { i } } of map.queryRenderedFeatures(box, { layers: ['places-pin'] })) {
-    const r = shownRows[i];
-    if (!r) continue;                                 // left over from the previous search
-    const at = map.project([r.lon, r.lat]);
-    const off = Math.hypot(at.x - point.x, at.y - point.y);
-    const score = off <= PIN_RADIUS ? i : MAX_RESULTS + off;
-    if (score < bestScore) { best = i; bestScore = score; }
-  }
-  return best;
+  m.getCanvasContainer().append(pinLayer);
+  m.on('render', paintPins);                          // keeps the pins in step with panning and zooming
+  m.on('mousemove', (e) => { m.getCanvas().style.cursor = pinAt(e.point) === null ? 'crosshair' : 'pointer'; });
+  paintPins();
 }
 
 function ensureMap() {
@@ -504,7 +527,7 @@ async function showPins(shown, center, view) {
   centerMarker = center ? new maplibregl.Marker({ element: el('div', 'center') }).setLngLat([center.lon, center.lat]).addTo(m) : null;
   m.resize();                                         // the map's height on a phone changes after a search
   shownRows = shown;
-  drawPins(shown);
+  paintPins();
   const bounds = new maplibregl.LngLatBounds();
   if (view === 'keep') return;                        // leave the map where it is
   if (view === 'pan') {                               // later pin drops: keep the zoom, center on the pin
@@ -712,7 +735,8 @@ function syncUrl() {
 const isZip = (z) => /^\d{5}$/.test(z) && z !== '00000';
 
 // target is { zip }, { lat, lon, drop } (a spot clicked on the map) or { lat, lon, label } (a city).
-async function search(target) {
+// `view` overrides what the map does with the results (see showPins).
+async function search(target, view) {
   const id = ++searchId;
   const radius = Number(radSelect.value);
   app.classList.add('searched');
@@ -728,6 +752,7 @@ async function search(target) {
       mode = target.drop ? (pinDropped ? 'pan' : 'fit') : target.label ? 'fit' : 'keep';   // first pin zooms; later pins just recenter
       if (target.drop) pinDropped = true;
     }
+    if (view) mode = view;
     current = { zip, rows: [], den: [...selected], radius, center, target: { zip, lat: target.lat, lon: target.lon, label: target.label } };
     if (!center) {
       say(`We have no places of worship listed in ${zip}, so we can't place it on the map. Try a nearby ZIP code.`);
@@ -783,13 +808,14 @@ function clearAll() {
   setCollapsed(false);
   form.reset();
   selected.clear();
+  hasPicked = false;
   if (allBox) syncBoxes();
   setOpen(false);
   statusEl.replaceChildren();
   statusEl.className = '';
   listEl.replaceChildren();
   shownRows = [];
-  if (map && map.getSource('places')) drawPins([]);
+  paintPins();
   if (centerMarker) centerMarker.remove();
   centerMarker = null;
   closePopup();
@@ -821,7 +847,7 @@ async function randomSearch() {
 
 radSelect.addEventListener('change', () => {
   if (!current) return;
-  search(current.target);
+  search(current.target, 'fit');                      // zoom in or out to the new set of results
 });
 clearBtn.addEventListener('click', clearAll);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePopup(); });
@@ -843,6 +869,7 @@ loadTaxonomy()
     const byPoint = Math.abs(lat) <= 90 && Math.abs(lon) <= 180;   // false for NaN too
     if (!byPoint && !isZip(p.get('zip') || '')) return;
     (p.get('d') || '').split(',').filter((k) => leaves.has(k)).forEach((k) => selected.add(k));
+    hasPicked = selected.size > 0;                    // a shared link with faiths counts as picked
     if (allBox) syncBoxes();
     if ([...radSelect.options].some((o) => o.value === p.get('r'))) radSelect.value = p.get('r');
     if (byPoint) {

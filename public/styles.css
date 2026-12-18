@@ -54,6 +54,11 @@ select { appearance: none; padding-right: 32px; background: #fff url("data:image
 .opt { display: flex; align-items: center; gap: 8px; padding: 7px 12px 7px calc(12px + var(--depth, 0) * 18px); font-size: 14px; font-weight: 400; color: var(--ink); cursor: pointer; }
 .opt:hover { background: #F4F8F7; }
 .opt.solo { margin-top: 6px; border-top: 1px solid var(--line); }
+.opt { position: relative; }
+/* Single choice: no checkboxes on show (they stay focusable), and the chosen row is shaded. */
+.combo-panel.single .opt input { position: absolute; opacity: 0; }
+.combo-panel.single .opt:has(input:checked) { font-weight: 600; background: var(--tint); }
+.combo-panel.single .opt:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: -3px; }
 .opt input { flex: none; width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--accent); }
 input[type="checkbox"]:indeterminate { appearance: none; width: 16px; height: 16px; border: 1px solid var(--accent); border-radius: 3px; background: var(--accent); position: relative; }
 input[type="checkbox"]:indeterminate::after { content: ""; position: absolute; width: 8px; height: 2px; background: white; top: 50%; left: 50%; transform: translate(-50%, -50%); }
@@ -98,6 +103,8 @@ input[type="checkbox"]:indeterminate::after { content: ""; position: absolute; w
 .pin { display: grid; place-items: center; flex: none; padding: 0; font: 600 12px system-ui, sans-serif; color: #fff; background: var(--accent); border: 2px solid var(--accent); border-radius: 50%; cursor: pointer; }
 .pin { width: 28px; height: 28px; }
 .pin.hollow { color: var(--accent); background: #fff; }
+/* The canvas of numbered pins; taps pass through it to the map. */
+.pins { position: absolute; top: 0; left: 0; pointer-events: none; }
 .center { width: 18px; height: 18px; pointer-events: none; background: var(--ink); border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px var(--ink); }
 
 .more { padding: 12px 24px; border-top: 1px solid #E3E9EE; }
