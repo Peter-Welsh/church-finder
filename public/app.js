@@ -17,6 +17,7 @@ const listEl = $('list');
 const radSelect = $('rad');
 const clearBtn = $('clear');
 const randomBtn = $('random');
+const locateBtn = $('locate');
 const MAX_RESULTS = 999;
 const PHONE_PAGE = 10;             // cards drawn at a time on a phone
 const ACCENT = '#0F766E';          // same as --accent in styles.css
@@ -322,6 +323,12 @@ function details(r) {
     a.href = 'tel:' + r.phone.replace(/[^\d+]/g, '');
     links.append(a);
   }
+  const go = el('a', null, 'Directions');      // Google Maps picks the starting point; nothing is sent until it is tapped
+  go.href = `https://www.google.com/maps/dir/?api=1&destination=${r.lat},${r.lon}`;
+  go.target = '_blank';
+  go.rel = 'noopener noreferrer';
+  go.setAttribute('aria-label', `Directions to ${r.name}`);
+  links.append(go);
 
   const body = el('div', 'body');
   const meta = el('div', 'meta');
@@ -743,7 +750,11 @@ function showChoices(title, hits, note) {
 
 /* ---------- Events ---------- */
 
+const MY_LOCATION = 'your location';
+
 function syncUrl() {
+  // A person's position stays out of the address bar and history. The cost: these searches can't be shared.
+  if (current.target.label === MY_LOCATION) return history.replaceState(null, '', location.pathname);
   const p = new URLSearchParams(current.zip ? { zip: current.zip } : { lat: current.center.lat.toFixed(4), lon: current.center.lon.toFixed(4) });
   if (current.den.length) p.set('d', current.den.join(','));
   if (current.radius !== 5) p.set('r', current.radius);
@@ -870,6 +881,24 @@ radSelect.addEventListener('change', () => {
 clearBtn.addEventListener('click', clearAll);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePopup(); });
 randomBtn.addEventListener('click', randomSearch);
+
+locateBtn.addEventListener('click', () => {
+  const asked = searchId;
+  const fail = (message) => { if (asked === searchId) say(message, true); };
+  if (!navigator.geolocation) return fail("This browser can't share your location. Enter a ZIP code or city.");
+  say('Finding your location…');
+  navigator.geolocation.getCurrentPosition(
+    (p) => {
+      if (asked !== searchId) return;                 // Reset or another search happened meanwhile
+      zipInput.value = '';
+      search({ lat: p.coords.latitude, lon: p.coords.longitude, label: MY_LOCATION });
+    },
+    (err) => fail(err.code === 1
+      ? 'Location is turned off for this site. Enter a ZIP code or city, or tap the map.'
+      : "Couldn't get your location. Enter a ZIP code or city, or tap the map."),
+    { timeout: 10000, maximumAge: 60000 }
+  );
+});
 
 // Load the map after the page is usable, not before.
 addEventListener('load', () => {

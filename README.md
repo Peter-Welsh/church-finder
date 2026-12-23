@@ -12,13 +12,13 @@ Finding a congregation is a real, ordinary need, and it is a good fit for open p
 
 ## What it does
 
-- Search by **ZIP code**, **city** (for example `Tucson, AZ`), or by **clicking the map**.
+- Search by **ZIP code**, **city** (for example `Tucson, AZ`), **your current location**, or by **clicking the map**.
 - Radius of 1, 3, 5, 10 or 25 miles (5 by default). Changing it re-zooms the map to fit the new results.
 - Filter by **faith** with a grouped picker. The first pick is a single choice that closes the list; after that it takes several. Ticking every box is the same as "All faiths".
-- Results are sorted by distance and capped at the nearest 999. Each result links to its website and phone number where listed.
+- Results are sorted by distance and capped at the nearest 999. Each result links to its website and phone number where listed, and has a **Directions** link that opens Google Maps with the place as the destination.
 - Numbered pins on the map match the numbers in the list. Tapping a pin opens its details.
 - Covers the 50 states and DC, plus Puerto Rico, the US Virgin Islands, Guam, the Northern Mariana Islands and American Samoa.
-- Shareable URLs: `zip`, `d` (faiths), `r` (radius), `lat`, `lon` and `label` are all validated before use.
+- Shareable URLs (except for "Use my location" searches, which are kept out of the address bar on purpose): `zip`, `d` (faiths), `r` (radius), `lat`, `lon` and `label` are all validated before use.
 - A "Random" button that searches a random ZIP, and "Reset" back to the first-load view.
 
 ## How it works
@@ -86,10 +86,14 @@ Then open <http://localhost:8000>. Pushing to `main` redeploys the Render static
 - **Map pins are not keyboard-focusable.** The numbered buttons in the results list are, and do the same thing.
 - **No WebGL.** Browsers without it show a message instead of the map; the list still works.
 - **Phones.** The numeric keypad hint on the search box was removed so that city names can be typed.
+- **Directions** point to the coordinates in Overture, which may not be at the entrance.
+- **Use my location** needs HTTPS (or `localhost`), so it can't be tested from a phone over a plain `http://192.168…` address.
 
 ## Privacy
 
 There are no accounts, cookies, analytics or storage, and searches are not sent anywhere I run. Search results are computed in your browser from static files. The map tile server (OpenFreeMap) and the script CDN (jsDelivr) do see ordinary web requests, including your IP address and the area of the map you view.
+
+"Use my location" asks your browser for your position only when you press the button. The position is used in your browser to run the search and is not stored. It is deliberately left out of the page address and history, so these searches can't be shared or restored on reload. The Directions link sends nothing anywhere until you tap it, and then opens Google Maps with the place's coordinates, under Google's own privacy terms.
 
 ## Performance
 
