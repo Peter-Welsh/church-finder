@@ -513,7 +513,7 @@ function ensureMap() {
         try {
           map = new maplibregl.Map({
             container: 'map',
-            style: STYLE,
+            style: mapStyle(),
             bounds: US48,
             fitBoundsOptions: { padding: homePadding() },
             renderWorldCopies: false,
